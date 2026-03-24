@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Ultrasonic Transmitter</title>
+    <style>
+        /* ── Reset & Base ── */
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: 'Segoe UI', 'Roboto', sans-serif;
+            background: #0d0d1a;
+            color: #e0e0e0;
+            min-height: 100vh;
+            overflow-x: hidden;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+
+        /* ── Header ── */
+        .header {
+            text-align: center;
+            padding: 16px 12px 8px;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            border-bottom: 1px solid #2a2a40;
+        }
+        .header h1 {
+            font-size: 18px;
+            font-weight: 700;
+            color: #fff;
+            letter-spacing: 0.5px;
+        }
+        .header p {
+            font-size: 11px;
+            color: #888;
+            margin-top: 2px;
+        }
+
+        /* ── Tab Navigation ── */
+        .tabs {
+            display: flex;
+            background: #12121f;
+            border-bottom: 2px solid #2a2a40;
+        }
+        .tab-btn {
+            flex: 1;
+            padding: 12px;
+            background: transparent;
+            border: none;
+            color: #777;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            position: relative;
+        }
+        .tab-btn.active {
+            color: #fff;
+        }
+        .tab-btn.active::after {
+            content: '';
+            position: absolute;
+            bottom: -2px;
+            left: 20%;
+            width: 60%;
+            height: 2px;
+            background: linear-gradient(90deg, #4682ff, #32dc64);
+            border-radius: 1px;
+        }
+
+        /* ── Tab Content ── */
+        .tab-content { display: none; padding: 12px; }
+        .tab-content.active { display: block; }
+
+        /* ── CMD Buttons ── */
+        .cmd-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            max-width: 400px;
+            margin: 0 auto;
+        }
+        .cmd-btn {
+            padding: 24px 12px;
+            border: 1px solid #2a2a40;
+            border-radius: 12px;
+            background: linear-gradient(145deg, #1c1c2e, #222240);
+            color: #e0e0e0;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+        }
+        .cmd-btn:active {
+            transform: scale(0.95);
+            background: linear-gradient(145deg, #252545, #2a2a50);
+            border-color: #4682ff;
+            box-shadow: 0 0 20px rgba(70, 130, 255, 0.3);
+        }
+        .cmd-btn .icon { font-size: 28px; }
+        .cmd-btn .label { font-size: 11px; color: #999; }
+
+        /* ── STR Section ── */
+        .str-preview {
+            background: #1c1c2e;
+            border: 1px solid #2a2a40;
+            border-radius: 8px;
+            padding: 12px;
+            margin-bottom: 12px;
+            min-height: 48px;
+            font-family: 'Fira Code', monospace;
+            font-size: 16px;
+            color: #fff;
+            word-break: break-all;
+        }
+        .str-preview .cursor {
+            display: inline-block;
+            width: 2px;
+            height: 18px;
+            background: #4682ff;
+            animation: blink 1s step-end infinite;
+            vertical-align: text-bottom;
+        }
+        @keyframes blink { 50% { opacity: 0; } }
+
+        .str-controls {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+        .str-controls button {
+            flex: 1;
+            padding: 12px;
+            border-radius: 8px;
+            border: 1px solid #2a2a40;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+        .btn-send {
+            background: linear-gradient(135deg, #1a6b3c, #228b22);
+            color: #fff;
+            border-color: #2a8b4a !important;
+        }
+        .btn-send:active { transform: scale(0.95); }
+        .btn-send:disabled {
+            opacity: 0.4;
+            transform: none;
+        }
+        .btn-clear {
+            background: #2a1a1a;
+            color: #ff6b6b;
+            border-color: #3a2020 !important;
+        }
+        .btn-clear:active { transform: scale(0.95); }
+        .btn-shift {
+            background: #1a1a2e;
+            color: #ffdc32;
+            border-color: #3a3a20 !important;
+            position: relative;
+        }
+        .btn-shift.active {
+            background: #3a3a20;
+            border-color: #ffdc32 !important;
+            box-shadow: 0 0 12px rgba(255, 220, 50, 0.3);
+        }
+        .btn-backspace {
+            background: #1a1a2e;
+            color: #ff9f43;
+            border-color: #3a2a10 !important;
+        }
+        .btn-backspace:active { transform: scale(0.95); }
+
+        .char-grid {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 6px;
+            max-width: 400px;
+            margin: 0 auto;
+        }
+        .char-btn {
+            padding: 14px 4px;
+            border: 1px solid #2a2a40;
+            border-radius: 8px;
+            background: #1c1c2e;
+            color: #e0e0e0;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.1s;
+            text-align: center;
+        }
+        .char-btn:active {
+            transform: scale(0.9);
+            background: #2a2a50;
+            border-color: #32dc64;
+        }
+        .char-btn.special {
+            font-size: 12px;
+            color: #aaa;
+        }
+
+        /* ── Status Bar ── */
+        .status-bar {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            padding: 8px 16px;
+            background: #0a0a14;
+            border-top: 1px solid #2a2a40;
+            font-size: 11px;
+            color: #666;
+            text-align: center;
+        }
+        .status-bar .sending {
+            color: #32dc64;
+            font-weight: bold;
+        }
+
+        /* Sending overlay */
+        .sending-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0, 0, 0, 0.7);
+            z-index: 100;
+            justify-content: center;
+            align-items: center;
+        }
+        .sending-overlay.active {
+            display: flex;
+        }
+        .sending-indicator {
+            text-align: center;
+            color: #fff;
+        }
+        .sending-indicator .ring {
+            width: 50px; height: 50px;
+            border: 3px solid #2a2a40;
+            border-top-color: #32dc64;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            margin: 0 auto 16px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>🔊 Ultrasonic TX</h1>
+    <p>Tap to transmit • No network required</p>
+</div>
+
+<div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('cmd')" id="tab-cmd">⚡ CMD</button>
+    <button class="tab-btn" onclick="switchTab('str')" id="tab-str">📝 STR</button>
+</div>
+
+<!-- CMD Tab -->
+<div class="tab-content active" id="content-cmd">
+    <div class="cmd-grid">
+        <button class="cmd-btn" ontouchstart="playCmd('CMD_1')" onclick="playCmd('CMD_1')">
+            <span class="icon">🔒</span>Lock Screen
+            <span class="label">19125 Hz</span>
+        </button>
+        <button class="cmd-btn" ontouchstart="playCmd('CMD_2')" onclick="playCmd('CMD_2')">
+            <span class="icon">🌐</span>Browser
+            <span class="label">19687 Hz</span>
+        </button>
+        <button class="cmd-btn" ontouchstart="playCmd('CMD_3')" onclick="playCmd('CMD_3')">
+            <span class="icon">🔊</span>Vol +
+            <span class="label">19875 Hz</span>
+        </button>
+        <button class="cmd-btn" ontouchstart="playCmd('CMD_4')" onclick="playCmd('CMD_4')">
+            <span class="icon">🔉</span>Vol −
+            <span class="label">20062 Hz</span>
+        </button>
+        <button class="cmd-btn" ontouchstart="playCmd('CMD_5')" onclick="playCmd('CMD_5')">
+            <span class="icon">📸</span>Screenshot
+            <span class="label">20250 Hz</span>
+        </button>
+        <button class="cmd-btn" ontouchstart="playCmd('CMD_6')" onclick="playCmd('CMD_6')">
+            <span class="icon">💻</span>Run Last
+            <span class="label">20812 Hz</span>
+        </button>
+    </div>
+</div>
+
+<!-- STR Tab -->
+<div class="tab-content" id="content-str">
+    <div class="str-preview" id="preview">
+        <span id="preview-text"></span><span class="cursor"></span>
+    </div>
+
+    <div class="str-controls">
+        <button class="btn-shift" id="shift-btn" onclick="toggleShift()">⇧ SHIFT</button>
+        <button class="btn-backspace" onclick="backspace()">⌫</button>
+        <button class="btn-send" id="send-btn" onclick="sendString()">SEND ▶</button>
+        <button class="btn-clear" onclick="clearBuffer()">✕</button>
+    </div>
+
+    <div class="char-grid" id="char-grid">
+        <!-- Populated by JS -->
+    </div>
+</div>
+
+<!-- Sending overlay -->
+<div class="sending-overlay" id="sending-overlay">
+    <div class="sending-indicator">
+        <div class="ring"></div>
+        <div id="sending-text">Sending...</div>
+    </div>
+</div>
+
+<!-- Status bar -->
+<div class="status-bar">
+    <span id="status-text">Ready</span>
+</div>
+
+<script>
+    // ════════════════════════════════════════════════════════════════
+    // FREQUENCY CONSTANTS — inlined, no ES module imports
+    // Must match receiver/frequencies.py exactly
+    // ════════════════════════════════════════════════════════════════
+
+    const TONE_DURATION_MS = 250;
+    const DEAD_TIME_MS = 150;
+
+    // Control tones (ROW+ROW)
+    const CONTROL = {
+        START:     [19125, 19312],
+        END:       [19125, 19500],
+        SHIFT:     [19125, 19687],
+        BACKSPACE: [19125, 19875],
+    };
+
+    // CMD tones (COL+COL)
+    const CMD_PAIRS = {
+        CMD_1: [20250, 20437],
+        CMD_2: [20250, 20625],
+        CMD_3: [20250, 20812],
+        CMD_4: [20437, 20625],
+        CMD_5: [20437, 20812],
+        CMD_6: [20625, 20812],
+    };
+
+    // STR band
+    const ROW_FREQS = [19125, 19312, 19500, 19687, 19875, 20062];
+    const COL_FREQS = [20250, 20437, 20625, 20812];
+
+    const COL_GAINS = {
+        20250: 1.0, 
+        20437: 1.4, 
+        20625: 1.6, 
+        20812: 1.8
+    };
+
+    // Symbol table: "row,col,shifted" → character
+    const SYMBOL_TABLE = {
+        // Unshifted
+        "19125,20250,false": "0", "19125,20437,false": "1",
+        "19125,20625,false": "2", "19125,20812,false": "3",
+        "19312,20250,false": "4", "19312,20437,false": "5",
+        "19312,20625,false": "6", "19312,20812,false": "7",
+        "19500,20250,false": "8", "19500,20437,false": "9",
+        "19500,20625,false": "SPACE", "19500,20812,false": "ENTER",
+        "19687,20250,false": "A", "19687,20437,false": "B",
+        "19687,20625,false": "C", "19687,20812,false": "D",
+        "19875,20250,false": "E", "19875,20437,false": "F",
+        "19875,20625,false": "G", "19875,20812,false": "H",
+        "20062,20250,false": "I", "20062,20437,false": "J",
+        "20062,20625,false": "K", "20062,20812,false": "L",
+        // Shifted
+        "19125,20250,true": "M", "19125,20437,true": "N",
+        "19125,20625,true": "O", "19125,20812,true": "P",
+        "19312,20250,true": "Q", "19312,20437,true": "R",
+        "19312,20625,true": "S", "19312,20812,true": "T",
+        "19500,20250,true": "U", "19500,20437,true": "V",
+        "19500,20625,true": "W", "19500,20812,true": "X",
+        "19687,20250,true": "Y", "19687,20437,true": "Z",
+        "19687,20625,true": ".", "19687,20812,true": "-",
+        "19875,20250,true": "!", "19875,20437,true": "?",
+        "19875,20625,true": "@", "19875,20812,true": "#",
+        "20062,20250,true": "_", "20062,20437,true": "/",
+        "20062,20625,true": "\\", "20062,20812,true": ":",
+    };
+
+    // Reverse lookup: character → { row, col, shifted }
+    const CHAR_TO_TONES = {};
+    for (const [key, char] of Object.entries(SYMBOL_TABLE)) {
+        const [row, col, shifted] = key.split(",");
+        CHAR_TO_TONES[char] = {
+            row: parseInt(row),
+            col: parseInt(col),
+            shifted: shifted === "true",
+        };
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // AUDIO CONTEXT — lazy init on user gesture (Android Chrome requirement)
+    // ════════════════════════════════════════════════════════════════
+
+    let ctx = null;
+    function getContext() {
+        if (!ctx) ctx = new AudioContext();
+        if (ctx.state === 'suspended') ctx.resume();
+        return ctx;
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // TONE GENERATION
+    // ════════════════════════════════════════════════════════════════
+
+    /**
+     * Play a single dual-tone burst (two frequencies simultaneously).
+     * @param {number} freq1
+     * @param {number} freq2
+     * @param {number} durationMs
+     * @returns {Promise<void>}
+     */
+    function playDualTone(freq1, freq2, durationMs) {
+        return new Promise(resolve => {
+            const ac = getContext();
+
+            const osc1 = ac.createOscillator();
+            const osc2 = ac.createOscillator();
+            const gain1 = ac.createGain();
+            const gain2 = ac.createGain();
+            const masterGain = ac.createGain();
+
+            osc1.type = 'sine';
+            osc2.type = 'sine';
+            osc1.frequency.setValueAtTime(freq1, ac.currentTime);
+            osc2.frequency.setValueAtTime(freq2, ac.currentTime);
+
+            gain1.gain.value = COL_GAINS[freq1] || 1.0;
+            gain2.gain.value = COL_GAINS[freq2] || 1.0;
+
+            osc1.connect(gain1);
+            gain1.connect(masterGain);
+            osc2.connect(gain2);
+            gain2.connect(masterGain);
+            
+            masterGain.gain.setValueAtTime(0.35, ac.currentTime); // Prevent clipping and sum safely
+            masterGain.connect(ac.destination);
+
+            osc1.start(ac.currentTime);
+            osc2.start(ac.currentTime);
+            osc1.stop(ac.currentTime + durationMs / 1000);
+            osc2.stop(ac.currentTime + durationMs / 1000);
+
+            let ended = 0;
+            const onEnd = () => {
+                ended++;
+                if (ended >= 2) {
+                    osc1.disconnect();
+                    osc2.disconnect();
+                    masterGain.disconnect();
+                    resolve();
+                }
+            };
+            osc1.onended = onEnd;
+            osc2.onended = onEnd;
+        });
+    }
+
+    /**
+     * Wait for a specified number of milliseconds.
+     * @param {number} ms
+     * @returns {Promise<void>}
+     */
+    function sleep(ms) {
+        return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // CMD MODE
+    // ════════════════════════════════════════════════════════════════
+
+    let isSending = false;
+
+    function playCmd(cmdName) {
+        if (isSending) return;
+        const pair = CMD_PAIRS[cmdName];
+        if (!pair) return;
+
+        setStatus(`Sending ${cmdName}...`, true);
+        playDualTone(pair[0], pair[1], TONE_DURATION_MS).then(() => {
+            setStatus(`${cmdName} sent ✓`);
+            setTimeout(() => setStatus('Ready'), 1500);
+        });
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // STR MODE
+    // ════════════════════════════════════════════════════════════════
+
+    let stringBuffer = [];
+    let shiftActive = false;
+
+    // Character set for the keyboard grid
+    const KEYBOARD_CHARS = [
+        'A', 'B', 'C', 'D', 'E', 'F',
+        'G', 'H', 'I', 'J', 'K', 'L',
+        'M', 'N', 'O', 'P', 'Q', 'R',
+        'S', 'T', 'U', 'V', 'W', 'X',
+        'Y', 'Z', '0', '1', '2', '3',
+        '4', '5', '6', '7', '8', '9',
+        'SPACE', 'ENTER',
+    ];
+
+    function buildKeyboard() {
+        const grid = document.getElementById('char-grid');
+        grid.innerHTML = '';
+
+        for (const char of KEYBOARD_CHARS) {
+            const btn = document.createElement('button');
+            btn.className = 'char-btn';
+
+            if (char === 'SPACE') {
+                btn.textContent = '␣';
+                btn.className += ' special';
+            } else if (char === 'ENTER') {
+                btn.textContent = '↵';
+                btn.className += ' special';
+            } else {
+                btn.textContent = char;
+            }
+
+            btn.addEventListener('click', () => addChar(char));
+            btn.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                addChar(char);
+            }, { passive: false });
+
+            grid.appendChild(btn);
+        }
+    }
+
+    function addChar(char) {
+        stringBuffer.push(char);
+        updatePreview();
+    }
+
+    function backspace() {
+        if (stringBuffer.length > 0) {
+            stringBuffer.pop();
+            updatePreview();
+        }
+    }
+
+    function clearBuffer() {
+        stringBuffer = [];
+        shiftActive = false;
+        updateShiftUI();
+        updatePreview();
+    }
+
+    function toggleShift() {
+        shiftActive = !shiftActive;
+        updateShiftUI();
+    }
+
+    function updateShiftUI() {
+        const btn = document.getElementById('shift-btn');
+        btn.classList.toggle('active', shiftActive);
+    }
+
+    function updatePreview() {
+        const el = document.getElementById('preview-text');
+        const display = stringBuffer.map(c => {
+            if (c === 'SPACE') return ' ';
+            if (c === 'ENTER') return '↵';
+            return c;
+        }).join('');
+        el.textContent = display;
+
+        document.getElementById('send-btn').disabled = stringBuffer.length === 0;
+    }
+
+    /**
+     * Transmit the buffered string as a sequence of ultrasonic tones.
+     * START → [SHIFT?] + char × N → END
+     */
+    async function sendString() {
+        if (isSending || stringBuffer.length === 0) return;
+        isSending = true;
+
+        const overlay = document.getElementById('sending-overlay');
+        const sendingText = document.getElementById('sending-text');
+        overlay.classList.add('active');
+        sendingText.textContent = 'Sending...';
+
+        try {
+            // START frame
+            setStatus('Sending START...', true);
+            await playDualTone(CONTROL.START[0], CONTROL.START[1], TONE_DURATION_MS);
+            await sleep(DEAD_TIME_MS);
+
+            // Characters
+            for (let i = 0; i < stringBuffer.length; i++) {
+                const char = stringBuffer[i];
+                sendingText.textContent = `Sending ${i + 1}/${stringBuffer.length}: ${char}`;
+                setStatus(`Char ${i + 1}/${stringBuffer.length}: ${char}`, true);
+
+                const toneInfo = CHAR_TO_TONES[char];
+                if (!toneInfo) {
+                    console.warn(`No tone mapping for char: ${char}`);
+                    continue;
+                }
+
+                // If the character requires SHIFT, send SHIFT tone first
+                if (toneInfo.shifted) {
+                    await playDualTone(CONTROL.SHIFT[0], CONTROL.SHIFT[1], TONE_DURATION_MS);
+                    await sleep(DEAD_TIME_MS);
+                }
+
+                // Send the dual-tone (ROW + COL)
+                await playDualTone(toneInfo.row, toneInfo.col, TONE_DURATION_MS);
+                await sleep(DEAD_TIME_MS);
+            }
+
+            // END frame
+            setStatus('Sending END...', true);
+            await playDualTone(CONTROL.END[0], CONTROL.END[1], TONE_DURATION_MS);
+            await sleep(DEAD_TIME_MS);
+
+            sendingText.textContent = 'Sent ✓';
+            setStatus('String sent ✓');
+
+        } catch (err) {
+            console.error('Send error:', err);
+            sendingText.textContent = 'Error!';
+            setStatus('Send failed');
+        }
+
+        setTimeout(() => {
+            overlay.classList.remove('active');
+            isSending = false;
+            setStatus('Ready');
+        }, 1000);
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // UI HELPERS
+    // ════════════════════════════════════════════════════════════════
+
+    function switchTab(tab) {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+
+        document.getElementById('tab-' + tab).classList.add('active');
+        document.getElementById('content-' + tab).classList.add('active');
+    }
+
+    function setStatus(text, sending) {
+        const el = document.getElementById('status-text');
+        el.textContent = text;
+        el.className = sending ? 'sending' : '';
+    }
+
+    // ── Init ──
+    buildKeyboard();
+    updatePreview();
+</script>
+
+</body>
+</html>

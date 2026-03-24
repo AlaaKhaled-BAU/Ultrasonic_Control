@@ -1,0 +1,12 @@
+# Ultrasonic Communication Channel — Python Dependencies
+# Linux Mint system packages required BEFORE pip install:
+#   sudo apt install libportaudio2 python3-tk python3-dev scrot
+# For PyQt6, alternatively: sudo apt install python3-pyqt6
+
+sounddevice>=0.4.6
+numpy>=1.24.0
+scipy>=1.10.0
+PyQt6>=6.5.0
+pyautogui>=0.9.54
+python3-xlib>=0.33       # required by pyautogui on Linux (Xlib backend)
+pytest>=7.0.0

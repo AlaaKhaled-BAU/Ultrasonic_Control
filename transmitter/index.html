@@ -412,8 +412,8 @@
     // Must match receiver/frequencies.py exactly
     // ════════════════════════════════════════════════════════════════
 
-    const TONE_DURATION_MS = 250;
-    const DEAD_TIME_MS = 150;
+    const TONE_DURATION_MS = 120;
+    const DEAD_TIME_MS = 60;
 
     // Control tones (ROW+ROW)
     const CONTROL = {
@@ -756,14 +756,24 @@
         document.getElementById('send-btn').disabled = stringBuffer.length === 0;
     }
 
+    function compressText(text) {
+        // Simple dictionary compression for the most common English words
+        return text.replace(/ THE /g, " /1 ")
+                   .replace(/ AND /g, " /2 ")
+                   .replace(/ TO /g, " /3 ")
+                   .replace(/ OF /g, " /4 ");
+    }
+
     // Phase 1: Full Keyboard Javascript
     async function sendKeyboardString() {
         const input = document.getElementById('kbd-input');
-        const text = input.value;
+        let text = input.value;
         if (!text) return;
         
-        // Auto convert to uppercase since protocol supports uppercase A-Z
-        stringBuffer = text.toUpperCase().split('').map(c => {
+        // Auto convert to uppercase and compress
+        text = compressText(text.toUpperCase());
+        
+        stringBuffer = text.split('').map(c => {
             if (c === ' ') return 'SPACE';
             if (c === '\n') return 'ENTER';
             return c;
@@ -807,6 +817,18 @@
             await sleep(DEAD_TIME_MS);
 
             // Characters
+            let lastFreqPair = null;
+
+            async function safePlayDualTone(f1, f2) {
+                const pairStr = `${f1},${f2}`;
+                if (lastFreqPair === pairStr) {
+                    // Debounce constraint: Identical sequential tone pairs must have DEAD_TIME
+                    await sleep(DEAD_TIME_MS);
+                }
+                await playDualTone(f1, f2, TONE_DURATION_MS);
+                lastFreqPair = pairStr;
+            }
+
             for (let i = 0; i < txBuffer.length; i++) {
                 const char = txBuffer[i];
                 sendingText.textContent = `Sending ${i + 1}/${txBuffer.length}: ${char}`;
@@ -820,14 +842,13 @@
 
                 // If the character requires SHIFT, send SHIFT tone first
                 if (toneInfo.shifted) {
-                    await playDualTone(CONTROL.SHIFT[0], CONTROL.SHIFT[1], TONE_DURATION_MS);
-                    await sleep(DEAD_TIME_MS);
+                    await safePlayDualTone(CONTROL.SHIFT[0], CONTROL.SHIFT[1]);
                 }
 
                 // Send the dual-tone (ROW + COL)
-                await playDualTone(toneInfo.row, toneInfo.col, TONE_DURATION_MS);
-                await sleep(DEAD_TIME_MS);
+                await safePlayDualTone(toneInfo.row, toneInfo.col);
             }
+            await sleep(DEAD_TIME_MS); // Ensure last char resolves safely before END frame
 
             // END frame
             setStatus('Sending END...', true);

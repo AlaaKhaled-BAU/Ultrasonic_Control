@@ -14,15 +14,15 @@ FFT_SIZE: int = 4096
 FREQ_RESOLUTION: float = SAMPLE_RATE / FFT_SIZE  # ~10.77 Hz per bin
 THRESHOLD_DB: float = -40.0          # Absolute dB floor — peaks below this are ignored
 PEAK_PROMINENCE_DB: float = 10.0     # peak must be 10 dB above its own spectral neighbours
-CONFIRM_FRAMES: int = 6              # (STFT scaling) peak must persist for 6 frames (~140ms)
+CONFIRM_FRAMES: int = 3              # (STFT scaling) peak must persist for 3 frames (~70ms)
 ADAPTIVE_WINDOW_FRAMES: int = 120    # track baseline noise over the last 120 frames (~2.8 sec)
 ADAPTIVE_THRESHOLD_DB: float = 4.0   # DEFAULT: peak must be 4 dB above its own historical baseline
 
 # ──────────────────────────── Timing ────────────────────────────────────
 
-TONE_DURATION_MS: int = 250
-DEAD_TIME_MS: int = 150
-DEBOUNCE_MS: int = 400
+TONE_DURATION_MS: int = 120
+DEAD_TIME_MS: int = 60
+DEBOUNCE_MS: int = 150
 
 # ──────────────────────────── Band Boundaries ───────────────────────────
 

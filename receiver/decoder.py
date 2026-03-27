@@ -153,6 +153,12 @@ class Decoder:
                         # No FEC parity — use raw text as-is
                         text = self._fec_codec._chars_to_text(raw_chars)
 
+                    # Phase 4: Text Decompression (Dictionary)
+                    text = text.replace(" /1 ", " THE ")
+                    text = text.replace(" /2 ", " AND ")
+                    text = text.replace(" /3 ", " TO ")
+                    text = text.replace(" /4 ", " OF ")
+
                     # Phase 3: Dynamic Macro Expansion
                     text = self._config_manager.get_macro(text)
                     self._string_callback(text)

@@ -14,8 +14,8 @@ FFT_SIZE: int = 4096
 FREQ_RESOLUTION: float = SAMPLE_RATE / FFT_SIZE  # ~10.77 Hz per bin
 THRESHOLD_DB: float = -40.0          # Absolute dB floor — peaks below this are ignored
 PEAK_PROMINENCE_DB: float = 10.0     # peak must be 10 dB above its own spectral neighbours
-CONFIRM_FRAMES: int = 2              # peak must persist for N consecutive frames
-ADAPTIVE_WINDOW_FRAMES: int = 30     # track baseline noise over the last 30 frames (~1 sec)
+CONFIRM_FRAMES: int = 6              # (STFT scaling) peak must persist for 6 frames (~140ms)
+ADAPTIVE_WINDOW_FRAMES: int = 120    # track baseline noise over the last 120 frames (~2.8 sec)
 ADAPTIVE_THRESHOLD_DB: float = 4.0   # DEFAULT: peak must be 4 dB above its own historical baseline
 
 # ──────────────────────────── Timing ────────────────────────────────────
@@ -38,6 +38,38 @@ CONTROL_PAIRS: dict[str, tuple[int, int]] = {
     "END":       (19125, 19500),  # R0 + R2
     "SHIFT":     (19125, 19687),  # R0 + R3
     "BACKSPACE": (19125, 19875),  # R0 + R4
+}
+
+# ──────────────────────────── Instant Keystroke Pairs (ROW+ROW) ──────────
+# Uses the remaining 11 unused ROW+ROW pairs from C(6,2) = 15 total.
+# These fire immediately on detection — no START/END framing needed.
+KEYSTROKE_PAIRS: dict[str, tuple[int, int]] = {
+    "KBD_UP":      (19125, 20062),  # R0 + R5
+    "KBD_DOWN":    (19312, 19500),  # R1 + R2
+    "KBD_LEFT":    (19312, 19687),  # R1 + R3
+    "KBD_RIGHT":   (19312, 19875),  # R1 + R4
+    "KBD_ENTER":   (19312, 20062),  # R1 + R5
+    "KBD_ESC":     (19500, 19687),  # R2 + R3
+    "KBD_TAB":     (19500, 19875),  # R2 + R4
+    "KBD_COPY":    (19500, 20062),  # R2 + R5
+    "KBD_PASTE":   (19687, 19875),  # R3 + R4
+    "KBD_UNDO":    (19687, 20062),  # R3 + R5
+    "KBD_WIN":     (19875, 20062),  # R4 + R5
+}
+
+# xdotool key strings for each keystroke
+KEYSTROKE_ACTIONS: dict[str, str] = {
+    "KBD_UP":    "Up",
+    "KBD_DOWN":  "Down",
+    "KBD_LEFT":  "Left",
+    "KBD_RIGHT": "Right",
+    "KBD_ENTER": "Return",
+    "KBD_ESC":   "Escape",
+    "KBD_TAB":   "Tab",
+    "KBD_COPY":  "ctrl+c",
+    "KBD_PASTE": "ctrl+v",
+    "KBD_UNDO":  "ctrl+z",
+    "KBD_WIN":   "super",
 }
 
 # ──────────────────────────── CMD Tones (PAIRS) ──────────────────────────
@@ -180,6 +212,15 @@ def match_cmd(f1: float, f2: float, tolerance: float = 50.0) -> Optional[str]:
     return None
 
 
+def match_keystroke(f1: float, f2: float, tolerance: float = 50.0) -> Optional[str]:
+    """Identify which instant keystroke pair matches the two given frequencies."""
+    for name, (t1, t2) in KEYSTROKE_PAIRS.items():
+        if (freq_match(f1, t1, tolerance) and freq_match(f2, t2, tolerance)) or \
+           (freq_match(f1, t2, tolerance) and freq_match(f2, t1, tolerance)):
+            return name
+    return None
+
+
 def classify_freq(freq: float, tolerance: float = 50.0) -> Optional[str]:
     """Determine the broad category of a single frequency peak."""
     for target in COL_FREQS:
@@ -210,3 +251,11 @@ def match_col(freq: float, tolerance: float = 50.0) -> Optional[int]:
 def lookup_symbol(row_freq: int, col_freq: int, shifted: bool) -> Optional[str]:
     """Look up a character from the symbol table by row/col/shift state."""
     return SYMBOL_TABLE.get((row_freq, col_freq, shifted))
+
+# ──────────────────────────── Macros (Phase 1) ──────────────────────────
+
+MACRO_DICT: dict[str, str] = {
+    "00": "https://www.youtube.com\n",
+    "01": "sudo apt update\n",
+    "02": "clear\n",
+}

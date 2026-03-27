@@ -12,8 +12,8 @@ import time
 from typing import Callable, Optional
 
 from frequencies import (
-    DEBOUNCE_MS,
-    classify_freq, match_control, match_cmd,
+    DEBOUNCE_MS, MACRO_DICT,
+    classify_freq, match_control, match_cmd, match_keystroke,
     match_row, match_col, lookup_symbol,
 )
 
@@ -26,16 +26,19 @@ class Decoder:
         cmd_callback: Callable[[str], None],
         char_callback: Callable[[str], None],
         string_callback: Callable[[str], None],
+        keystroke_callback: Callable[[str], None] = lambda k: None,
     ) -> None:
         """
         Args:
-            cmd_callback:    Called with cmd_name (e.g. "CMD_1") on CMD detection.
-            char_callback:   Called with decoded char on each buffered character.
-            string_callback: Called with complete string on END tone.
+            cmd_callback:       Called with cmd_name (e.g. "CMD_1") on CMD detection.
+            char_callback:      Called with decoded char on each buffered character.
+            string_callback:    Called with complete string on END tone.
+            keystroke_callback: Called with keystroke name (e.g. "KBD_UP") on instant key.
         """
         self._cmd_callback = cmd_callback
         self._char_callback = char_callback
         self._string_callback = string_callback
+        self._keystroke_callback = keystroke_callback
 
         # State
         self.shift_active: bool = False
@@ -78,10 +81,15 @@ class Decoder:
         # ── Decision logic based on exactly 2 peak composition ──
 
         if r_len == 2 and c_len == 0:
-            # Control (ROW + ROW)
+            # Control (ROW + ROW) — check protocol control first
             name = match_control(row_peaks[0][0], row_peaks[1][0])
             if name:
-                self._handle_control(row_peaks[0][0], name) # Using first freq for debounce key
+                self._handle_control(row_peaks[0][0], name)
+            else:
+                # Check instant keystroke pairs
+                kbd_name = match_keystroke(row_peaks[0][0], row_peaks[1][0])
+                if kbd_name:
+                    self._handle_keystroke(kbd_name)
 
         elif r_len == 1 and c_len == 1:
             # STR (ROW + COL)
@@ -125,6 +133,8 @@ class Decoder:
                 self.string_buffer.clear()
                 self.shift_active = False
                 if text:
+                    # Phase 1: Macro Dictionary Compression
+                    text = MACRO_DICT.get(text, text)
                     self._string_callback(text)
 
         elif name == "SHIFT":
@@ -139,6 +149,12 @@ class Decoder:
         if not self._debounce_check(f"CMD_{cmd_name}"):
             return
         self._cmd_callback(cmd_name)
+
+    def _handle_keystroke(self, kbd_name: str) -> None:
+        """Process an instant keystroke — fire immediately, no framing."""
+        if not self._debounce_check(f"KBD_{kbd_name}"):
+            return
+        self._keystroke_callback(kbd_name)
 
     def _handle_str(self, row_freq: int, col_freq: int) -> None:
         """Process a dual-tone STR event — decode character."""

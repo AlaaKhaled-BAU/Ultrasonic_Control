@@ -16,7 +16,8 @@ from PyQt6.QtWidgets import QApplication
 from PyQt6.QtCore import QTimer
 
 from frequencies import (
-    CONTROL_PAIRS, CMD_PAIRS, ROW_FREQS, COL_FREQS,
+    CONTROL_PAIRS, CMD_PAIRS, KEYSTROKE_PAIRS, KEYSTROKE_ACTIONS,
+    ROW_FREQS, COL_FREQS,
     ALL_TONE_FREQS, THRESHOLD_DB, ADAPTIVE_THRESHOLD_DB, freq_match,
 )
 from audio import AudioCapture
@@ -89,6 +90,9 @@ def main() -> None:
             else:
                 window.set_mic_level(-100.0)
 
+        elif event_type == "snr":
+            window.update_snr(data)
+
         elif event_type == "cmd":
             if not window.cmd_enabled:
                 return  # CMD mode disabled
@@ -119,6 +123,16 @@ def main() -> None:
         elif event_type == "shift":
             window.set_shift(data)
 
+        elif event_type == "keystroke":
+            if not window.kbd_enabled:
+                return  # KBD mode disabled
+            kbd_name = data
+            action = KEYSTROKE_ACTIONS.get(kbd_name, "Unknown")
+            logger.info(f"KEYSTROKE: {kbd_name} -> {action}")
+            window.log_cmd(kbd_name, action)
+            window.set_mode("CMD")
+            dispatcher.handle_keystroke(kbd_name)
+
     # ── Decoder callbacks (called from audio thread → enqueue) ──
     def on_cmd(cmd_name: str) -> None:
         bridge.enqueue("cmd", cmd_name)
@@ -129,15 +143,21 @@ def main() -> None:
     def on_string(text: str) -> None:
         bridge.enqueue("string", text)
 
+    def on_keystroke(kbd_name: str) -> None:
+        bridge.enqueue("keystroke", kbd_name)
+
     decoder = Decoder(
         cmd_callback=on_cmd,
         char_callback=on_char,
         string_callback=on_string,
+        keystroke_callback=on_keystroke,
     )
 
     # ── Audio capture callback (runs on audio thread) ──
-    def on_peaks(peaks: list[tuple[float, float]]) -> None:
+    def on_peaks(peaks: list[tuple[float, float]], snr_dict: dict[int, float] = None) -> None:
         bridge.enqueue("peaks", peaks)
+        if snr_dict is not None:
+            bridge.enqueue("snr", snr_dict)
         bridge.enqueue("shift", decoder.shift_active)
         decoder.process_peaks(peaks)
 

@@ -1,16 +1,19 @@
 """
 audio.py — Microphone capture and FFT peak detection with adaptive noise rejection.
 
-Opens the default microphone via sounddevice, applies a Hanning window,
-runs numpy FFT, slices to the ultrasonic band, finds peaks above threshold
-with prominence filtering, requires temporal confirmation across consecutive
-frames, merges harmonic clusters, and fires a callback with (freq, dB) tuples.
+Opens the default microphone via sounddevice, applies a Kaiser window,
+runs numpy FFT with 75% overlapping frames (STFT), applies parabolic
+peak interpolation for sub-bin accuracy, slices to the ultrasonic band,
+finds peaks above threshold with prominence filtering, requires temporal
+confirmation across consecutive frames, merges harmonic clusters, and
+fires a callback with (freq, dB) tuples.
 
-Four-layer noise rejection:
-  1. Absolute threshold   — peaks below THRESHOLD_DB are ignored
+Five-layer noise rejection:
+  1. Absolute threshold    — peaks below THRESHOLD_DB are ignored
   2. Peak prominence       — peaks must stand 10 dB above their spectral neighbours
-  3. Adaptive Baseline     — peaks must be X dB above their own rolling historical average
-  4. Temporal confirmation — peaks must persist for N consecutive FFT frames
+  3. Parabolic interpolation — sub-bin frequency accuracy (~1 Hz)
+  4. Adaptive Baseline      — peaks must be X dB above their own rolling historical average
+  5. Temporal confirmation  — peaks must persist for N consecutive FFT frames
 """
 
 import numpy as np
@@ -31,7 +34,7 @@ class AudioCapture:
 
     def __init__(
         self,
-        callback: Callable[[list[tuple[float, float]]], None],
+        callback: Callable[[list[tuple[float, float]], dict[int, float]], None],
         device: Optional[int] = None,
     ) -> None:
         """
@@ -51,8 +54,15 @@ class AudioCapture:
         self._min_bin = int(np.searchsorted(self._freqs, MIN_FREQ))
         self._max_bin = int(np.searchsorted(self._freqs, MAX_FREQ)) + 1
 
-        # Hanning window
-        self._window = np.hanning(FFT_SIZE)
+        # Kaiser window (beta=8 for deep sidelobe suppression)
+        self._window = np.kaiser(FFT_SIZE, beta=8)
+
+        # ── STFT 75% Overlap Ring Buffer ──
+        # Hop size = FFT_SIZE / 4 = 1024 samples (~23ms at 44.1kHz)
+        # We accumulate audio in a ring buffer and process every 1024 new samples
+        self._hop_size = FFT_SIZE // 4  # 1024
+        self._ring_buffer = np.zeros(FFT_SIZE, dtype=np.float32)
+        self._ring_pos = 0  # how many samples accumulated since last process
 
         # Temporal confirmation: tone_freq → consecutive frame count
         self._confirm_counts: dict[int, int] = defaultdict(int)
@@ -67,9 +77,11 @@ class AudioCapture:
 
     def start(self) -> None:
         """Open the microphone stream and begin capturing."""
+        self._ring_buffer[:] = 0.0
+        self._ring_pos = 0
         self._stream = sd.InputStream(
             samplerate=SAMPLE_RATE,
-            blocksize=FFT_SIZE,
+            blocksize=self._hop_size,  # request 1024-sample blocks
             channels=1,
             dtype="float32",
             device=self._device,
@@ -95,17 +107,26 @@ class AudioCapture:
         time_info: object,
         status: sd.CallbackFlags,
     ) -> None:
-        """Sounddevice callback — runs on each audio chunk."""
+        """Sounddevice callback — accumulate into ring buffer, process on full frame."""
         if status:
             pass  # Silently handle xruns
 
         # Flatten mono input
-        signal = indata[:, 0].copy()
+        chunk = indata[:, 0].copy()
+        n = len(chunk)
 
-        # Apply Hanning window
-        if len(signal) < FFT_SIZE:
-            signal = np.pad(signal, (0, FFT_SIZE - len(signal)))
-        signal = signal[:FFT_SIZE] * self._window
+        # Shift ring buffer left by n samples, append new chunk at the end
+        self._ring_buffer = np.roll(self._ring_buffer, -n)
+        self._ring_buffer[-n:] = chunk[:min(n, FFT_SIZE)]
+        self._ring_pos += n
+
+        # Only process when we've accumulated a full hop
+        if self._ring_pos < self._hop_size:
+            return
+        self._ring_pos = 0
+
+        # Apply Kaiser window to the full 4096-sample frame
+        signal = self._ring_buffer * self._window
 
         # FFT → magnitude in dB
         spectrum = np.fft.rfft(signal)
@@ -123,6 +144,8 @@ class AudioCapture:
         # We sample the maximum dB in a ±50 Hz window around each target frequency.
         # This ensures we track the physical peak tip even if it falls between FFT bins.
         current_tone_levels: dict[int, float] = {}
+        snr_dict: dict[int, float] = {}
+        
         for tone_freq in ALL_TONE_FREQS:
             bin_min = int(np.searchsorted(self._freqs, tone_freq - 50.0))
             bin_max = int(np.searchsorted(self._freqs, tone_freq + 50.0)) + 1
@@ -132,10 +155,15 @@ class AudioCapture:
                 val_db = -100.0
             self._noise_history[tone_freq].append(val_db)
             current_tone_levels[tone_freq] = val_db
+            
+            # Calculate SNR for UI Phase 1 Enhancement
+            history = self._noise_history[tone_freq]
+            baseline = sum(history) / len(history) if history else -100.0
+            snr_dict[tone_freq] = val_db - baseline
 
         # ── 2. Find local maxima above absolute threshold with prominence ──
         if len(band_db) < 3:
-            self._callback([])
+            self._callback([], snr_dict)
             return
 
         peak_indices, properties = find_peaks(
@@ -147,13 +175,27 @@ class AudioCapture:
 
         if len(peak_indices) == 0:
             self._confirm_counts.clear()
-            self._callback([])
+            self._callback([], snr_dict)
             return
 
         # ── 3. Match detected peaks to known tones and check Adaptive Baseline ──
+        # Apply parabolic peak interpolation for sub-bin frequency accuracy
         detected_tones: dict[int, float] = {}
         for i in peak_indices:
-            freq_hz = float(band_freqs[i])
+            # Parabolic interpolation: refine frequency estimate
+            raw_bin = int(i) + self._min_bin  # absolute bin index in full spectrum
+            if 1 <= raw_bin < len(db) - 1:
+                alpha = float(db[raw_bin - 1])
+                beta  = float(db[raw_bin])
+                gamma = float(db[raw_bin + 1])
+                denom = alpha - 2.0 * beta + gamma
+                if abs(denom) > 1e-10:
+                    offset = 0.5 * (alpha - gamma) / denom
+                else:
+                    offset = 0.0
+                freq_hz = (raw_bin + offset) * (SAMPLE_RATE / FFT_SIZE)
+            else:
+                freq_hz = float(band_freqs[i])
             amp_db = float(band_db[i])
             
             for tone_freq in ALL_TONE_FREQS:
@@ -170,14 +212,25 @@ class AudioCapture:
 
         if not detected_tones:
             self._confirm_counts.clear()
-            self._callback([])
+            self._callback([], snr_dict)
             return
 
-        # ── 4. Temporal confirmation ──
+        # ── 4. Broadband Noise Rejection ──
+        # The transmitter only ever sends exactly 2 tones. If IM distortion is severe,
+        # we might see an energy comb. But if >8 validation bins are hit at once,
+        # it is physically impossible. This drops mouse clicks or acoustic transients.
+        if len(detected_tones) > 8:
+            self._confirm_counts.clear()
+            self._callback([], snr_dict)
+            return
+
+        # ── 5. Temporal confirmation (with forgiveness) ──
         active_tones = set(detected_tones.keys())
         stale = [t for t in self._confirm_counts if t not in active_tones]
         for t in stale:
-            del self._confirm_counts[t]
+            self._confirm_counts[t] = max(0, self._confirm_counts[t] - 2)
+            if self._confirm_counts[t] <= 0:
+                del self._confirm_counts[t]
         for tone in active_tones:
             self._confirm_counts[tone] += 1
 
@@ -190,14 +243,14 @@ class AudioCapture:
         # Merge confirmed peaks within ±100 Hz (suppress harmonic ghosts)
         merged = self._merge_peaks(confirmed_peaks, merge_distance=100.0)
 
-        # ── 5. Reject Intermodulation Products (IM3) ──
+        # ── 6. Reject Intermodulation Products (IM3) ──
         # The protocol strictly uses 2 simultaneous tones.
         # If speaker distortion creates phantom peaks (e.g. 2*F1 - F2),
         # they will be weaker than the fundamentals.
         if len(merged) > 2:
             merged = sorted(merged, key=lambda p: p[1], reverse=True)[:2]
 
-        self._callback(merged)
+        self._callback(merged, snr_dict)
 
     @staticmethod
     def _merge_peaks(

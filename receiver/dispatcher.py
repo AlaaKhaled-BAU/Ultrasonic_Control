@@ -11,6 +11,8 @@ from typing import Optional
 
 import pyautogui
 
+from frequencies import KEYSTROKE_ACTIONS
+
 logger = logging.getLogger(__name__)
 
 
@@ -58,6 +60,22 @@ class Dispatcher:
             pyautogui.typewrite(text, interval=0.05)
         except Exception as e:
             logger.error(f"Failed to type string: {e}")
+
+    def handle_keystroke(self, kbd_name: str) -> None:
+        """Execute an instant keyboard stroke via xdotool.
+
+        Args:
+            kbd_name: One of the KBD_* names from KEYSTROKE_PAIRS.
+        """
+        key_str = KEYSTROKE_ACTIONS.get(kbd_name)
+        if not key_str:
+            logger.warning(f"Unknown keystroke: {kbd_name}")
+            return
+        logger.info(f"Keystroke: {kbd_name} -> xdotool key {key_str}")
+        try:
+            subprocess.Popen(["xdotool", "key", key_str])
+        except FileNotFoundError:
+            logger.error("xdotool not found. Install with: sudo apt install xdotool")
 
     # ── Private command implementations ──
 

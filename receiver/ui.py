@@ -84,6 +84,7 @@ class SpectrumWidget(QWidget):
         self.setMinimumWidth(400)
 
         self._levels: dict[int, float] = {f: -100.0 for f in DISPLAY_FREQS}
+        self._snr: dict[int, float] = {f: 0.0 for f in DISPLAY_FREQS}
         self._font = QFont("Monospace", 8)
         self._colors = _build_colors()
 
@@ -98,6 +99,13 @@ class SpectrumWidget(QWidget):
                     self._levels[target_freq] = max(self._levels[target_freq], db)
                     break
 
+        self.update()
+
+    def update_snr(self, snr_dict: dict[int, float]) -> None:
+        """Update SNR metrics."""
+        for target_freq in DISPLAY_FREQS:
+            if target_freq in snr_dict:
+                self._snr[target_freq] = snr_dict[target_freq]
         self.update()
 
     def paintEvent(self, event) -> None:
@@ -149,6 +157,17 @@ class SpectrumWidget(QWidget):
             color = self._colors[tone_type][color_key]
 
             painter.fillRect(x, bar_y, bar_width, bar_h, color)
+
+            # SNR label overlay (Phase 1 Enhancement)
+            snr_val = self._snr.get(freq, 0.0)
+            snr_text = f"{snr_val:+.1f}dB"
+            if snr_val > ADAPTIVE_THRESHOLD_DB:
+                painter.setPen(QPen(QColor(255, 255, 255), 1))
+            else:
+                painter.setPen(QPen(QColor(120, 120, 120), 1))
+            
+            text_y = int(bar_y - 5) if bar_y > margin_top + 15 else int(bar_y + 15)
+            painter.drawText(x - int(bar_width*0.5), text_y, int(bar_width*2), 15, Qt.AlignmentFlag.AlignCenter, snr_text)
 
             # Frequency label
             label = f"{freq / 1000:.1f}k"
@@ -216,6 +235,7 @@ class MainWindow(QMainWindow):
         # Mode state
         self.cmd_enabled: bool = False
         self.str_enabled: bool = True
+        self.kbd_enabled: bool = False
         self._listening: bool = False
 
         self._setup_theme()
@@ -278,6 +298,14 @@ class MainWindow(QMainWindow):
         self._cmd_toggle.setMinimumWidth(100)
         self._cmd_toggle.clicked.connect(self._on_cmd_toggled)
         top_bar.addWidget(self._cmd_toggle)
+
+        # KBD toggle
+        self._kbd_toggle = QPushButton("KBD: OFF")
+        self._kbd_toggle.setStyleSheet(_TOGGLE_OFF)
+        self._kbd_toggle.setFixedHeight(36)
+        self._kbd_toggle.setMinimumWidth(100)
+        self._kbd_toggle.clicked.connect(self._on_kbd_toggled)
+        top_bar.addWidget(self._kbd_toggle)
 
         # STR toggle
         self._str_toggle = QPushButton("STR: ON")
@@ -405,6 +433,16 @@ class MainWindow(QMainWindow):
             self._str_toggle.setText("STR: OFF")
             self._str_toggle.setStyleSheet(_TOGGLE_OFF)
 
+    def _on_kbd_toggled(self) -> None:
+        """Toggle KBD (keystroke) mode on/off."""
+        self.kbd_enabled = not self.kbd_enabled
+        if self.kbd_enabled:
+            self._kbd_toggle.setText("KBD: ON")
+            self._kbd_toggle.setStyleSheet(_TOGGLE_ON)
+        else:
+            self._kbd_toggle.setText("KBD: OFF")
+            self._kbd_toggle.setStyleSheet(_TOGGLE_OFF)
+
     @property
     def is_listening(self) -> bool:
         return self._listening
@@ -414,6 +452,10 @@ class MainWindow(QMainWindow):
     def update_spectrum(self, peaks: list[tuple[float, float]]) -> None:
         """Queue spectrum data for next refresh cycle."""
         self._pending_peaks = peaks
+
+    def update_snr(self, snr_dict: dict[int, float]) -> None:
+        """Immediately update SNR visualizer dict."""
+        self._spectrum.update_snr(snr_dict)
 
     def log_cmd(self, cmd: str, action: str) -> None:
         """Log a CMD event to the output."""

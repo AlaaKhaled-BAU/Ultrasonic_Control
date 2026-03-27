@@ -262,6 +262,7 @@
 <div class="tabs">
     <button class="tab-btn active" onclick="switchTab('cmd')" id="tab-cmd">⚡ CMD</button>
     <button class="tab-btn" onclick="switchTab('str')" id="tab-str">📝 STR</button>
+    <button class="tab-btn" onclick="switchTab('kbd')" id="tab-kbd">⌨️ KBD</button>
 </div>
 
 <!-- CMD Tab -->
@@ -292,12 +293,35 @@
             <span class="label">20812 Hz</span>
         </button>
     </div>
+
+    <h3 style="color:#888; font-size:11px; margin-top:24px; margin-bottom:12px; text-transform:uppercase; text-align:center; letter-spacing:1px;">Dictionary Macros</h3>
+    <div class="cmd-grid" style="margin-bottom: 24px;">
+        <button class="cmd-btn" ontouchstart="playMacro('00')" onclick="playMacro('00')">
+            <span class="icon">▶️</span>YouTube
+            <span class="label">Code: 00</span>
+        </button>
+        <button class="cmd-btn" ontouchstart="playMacro('01')" onclick="playMacro('01')">
+            <span class="icon">🔄</span>Sys Update
+            <span class="label">Code: 01</span>
+        </button>
+        <button class="cmd-btn" ontouchstart="playMacro('02')" onclick="playMacro('02')">
+            <span class="icon">🧹</span>Clear
+            <span class="label">Code: 02</span>
+        </button>
+    </div>
 </div>
 
 <!-- STR Tab -->
 <div class="tab-content" id="content-str">
     <div class="str-preview" id="preview">
         <span id="preview-text"></span><span class="cursor"></span>
+    </div>
+
+    <!-- Phase 1: Full Keyboard UI -->
+    <div style="display: flex; gap: 8px; margin-bottom: 12px;">
+        <input type="text" id="kbd-input" placeholder="Type text here..." autocomplete="off" autocorrect="off" autocapitalize="characters"
+            style="flex: 1; padding: 12px; border-radius: 8px; border: 1px solid #2a2a40; background: #1c1c2e; color: #fff; font-size: 16px; font-family: 'Fira Code', monospace; letter-spacing: 1px;">
+        <button class="btn-send" onclick="sendKeyboardString()">Send 📝</button>
     </div>
 
     <div class="str-controls">
@@ -309,6 +333,60 @@
 
     <div class="char-grid" id="char-grid">
         <!-- Populated by JS -->
+    </div>
+</div>
+
+<!-- KBD Tab (Instant Keystrokes) -->
+<div class="tab-content" id="content-kbd">
+    <h3 style="color:#888; font-size:11px; margin-bottom:12px; text-transform:uppercase; text-align:center; letter-spacing:1px;">D-Pad Navigation</h3>
+    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; max-width:240px; margin:0 auto 24px;">
+        <div></div>
+        <button class="cmd-btn" ontouchstart="playKeystroke('KBD_UP')" onclick="playKeystroke('KBD_UP')">
+            <span class="icon">⬆️</span>Up
+        </button>
+        <div></div>
+        <button class="cmd-btn" ontouchstart="playKeystroke('KBD_LEFT')" onclick="playKeystroke('KBD_LEFT')">
+            <span class="icon">⬅️</span>Left
+        </button>
+        <button class="cmd-btn" ontouchstart="playKeystroke('KBD_ENTER')" onclick="playKeystroke('KBD_ENTER')" style="border-color:#32dc64;">
+            <span class="icon">↵</span>Enter
+        </button>
+        <button class="cmd-btn" ontouchstart="playKeystroke('KBD_RIGHT')" onclick="playKeystroke('KBD_RIGHT')">
+            <span class="icon">➡️</span>Right
+        </button>
+        <div></div>
+        <button class="cmd-btn" ontouchstart="playKeystroke('KBD_DOWN')" onclick="playKeystroke('KBD_DOWN')">
+            <span class="icon">⬇️</span>Down
+        </button>
+        <div></div>
+    </div>
+
+    <h3 style="color:#888; font-size:11px; margin-bottom:12px; text-transform:uppercase; text-align:center; letter-spacing:1px;">Hotkeys</h3>
+    <div class="cmd-grid">
+        <button class="cmd-btn" ontouchstart="playKeystroke('KBD_COPY')" onclick="playKeystroke('KBD_COPY')">
+            <span class="icon">📋</span>Ctrl+C
+            <span class="label">Copy</span>
+        </button>
+        <button class="cmd-btn" ontouchstart="playKeystroke('KBD_PASTE')" onclick="playKeystroke('KBD_PASTE')">
+            <span class="icon">📋</span>Ctrl+V
+            <span class="label">Paste</span>
+        </button>
+        <button class="cmd-btn" ontouchstart="playKeystroke('KBD_UNDO')" onclick="playKeystroke('KBD_UNDO')">
+            <span class="icon">↩️</span>Ctrl+Z
+            <span class="label">Undo</span>
+        </button>
+        <button class="cmd-btn" ontouchstart="playKeystroke('KBD_ESC')" onclick="playKeystroke('KBD_ESC')">
+            <span class="icon">❌</span>Esc
+            <span class="label">Escape</span>
+        </button>
+        <button class="cmd-btn" ontouchstart="playKeystroke('KBD_TAB')" onclick="playKeystroke('KBD_TAB')">
+            <span class="icon">⇥</span>Tab
+            <span class="label">Tab</span>
+        </button>
+        <button class="cmd-btn" ontouchstart="playKeystroke('KBD_WIN')" onclick="playKeystroke('KBD_WIN')">
+            <span class="icon">🪟</span>Super
+            <span class="label">Win Key</span>
+        </button>
     </div>
 </div>
 
@@ -350,6 +428,21 @@
         CMD_4: [20437, 20625],
         CMD_5: [20437, 20812],
         CMD_6: [20625, 20812],
+    };
+
+    // Instant Keystroke pairs (ROW+ROW) — must match receiver/frequencies.py
+    const KEYSTROKE_PAIRS = {
+        KBD_UP:    [19125, 20062],
+        KBD_DOWN:  [19312, 19500],
+        KBD_LEFT:  [19312, 19687],
+        KBD_RIGHT: [19312, 19875],
+        KBD_ENTER: [19312, 20062],
+        KBD_ESC:   [19500, 19687],
+        KBD_TAB:   [19500, 19875],
+        KBD_COPY:  [19500, 20062],
+        KBD_PASTE: [19687, 19875],
+        KBD_UNDO:  [19687, 20062],
+        KBD_WIN:   [19875, 20062],
     };
 
     // STR band
@@ -499,6 +592,32 @@
         });
     }
 
+    function playKeystroke(kbdName) {
+        if (isSending) return;
+        const pair = KEYSTROKE_PAIRS[kbdName];
+        if (!pair) return;
+
+        setStatus(`Keystroke: ${kbdName}...`, true);
+        playDualTone(pair[0], pair[1], TONE_DURATION_MS).then(() => {
+            setStatus(`${kbdName} sent ✓`);
+            setTimeout(() => setStatus('Ready'), 1500);
+        });
+    }
+
+    // Phase 1: Macro execution
+    async function playMacro(code) {
+        if (isSending) return;
+        stringBuffer = code.split('').map(c => {
+            if (c === ' ') return 'SPACE';
+            if (c === '\n') return 'ENTER';
+            return c;
+        });
+        updatePreview();
+        await sendString();
+        stringBuffer = [];
+        updatePreview();
+    }
+
     // ════════════════════════════════════════════════════════════════
     // STR MODE
     // ════════════════════════════════════════════════════════════════
@@ -586,6 +705,29 @@
         document.getElementById('send-btn').disabled = stringBuffer.length === 0;
     }
 
+    // Phase 1: Full Keyboard Javascript
+    async function sendKeyboardString() {
+        const input = document.getElementById('kbd-input');
+        const text = input.value;
+        if (!text) return;
+        
+        // Auto convert to uppercase since protocol supports uppercase A-Z
+        stringBuffer = text.toUpperCase().split('').map(c => {
+            if (c === ' ') return 'SPACE';
+            if (c === '\n') return 'ENTER';
+            return c;
+        });
+        updatePreview();
+        await sendString();
+        input.value = ''; // clear on success
+    }
+
+    document.getElementById('kbd-input').addEventListener('keypress', function (e) {
+        if (e.key === 'Enter') {
+            sendKeyboardString();
+        }
+    });
+
     /**
      * Transmit the buffered string as a sequence of ultrasonic tones.
      * START → [SHIFT?] + char × N → END
@@ -666,6 +808,36 @@
         el.textContent = text;
         el.className = sending ? 'sending' : '';
     }
+
+    // ════════════════════════════════════════════════════════════════
+    // WAKE LOCK (Phase 1 Enhancement)
+    // ════════════════════════════════════════════════════════════════
+
+    let wakeLock = null;
+    async function requestWakeLock() {
+        try {
+            if ('wakeLock' in navigator && wakeLock === null) {
+                wakeLock = await navigator.wakeLock.request('screen');
+                console.log('Screen Wake Lock acquired');
+                wakeLock.addEventListener('release', () => {
+                    console.log('Screen Wake Lock released');
+                    wakeLock = null;
+                });
+            }
+        } catch (err) {
+            console.error(`Wake Lock error: ${err.name}, ${err.message}`);
+        }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+        if (wakeLock !== null && document.visibilityState === 'visible') {
+            requestWakeLock();
+        }
+    });
+
+    // Acquire lock on user interaction (required by browsers)
+    document.addEventListener('click', requestWakeLock, { once: true });
+    document.addEventListener('touchstart', requestWakeLock, { once: true, passive: true });
 
     // ── Init ──
     buildKeyboard();

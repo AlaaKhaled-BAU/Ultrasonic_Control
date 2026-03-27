@@ -13,10 +13,13 @@ def make_decoder():
     cmd_cb = MagicMock()
     char_cb = MagicMock()
     str_cb = MagicMock()
+    config_mock = MagicMock()
+    config_mock.get_macro.side_effect = lambda code: code  # Return code itself if no macro
     dec = Decoder(
         cmd_callback=cmd_cb,
         char_callback=char_cb,
-        string_callback=str_cb
+        string_callback=str_cb,
+        config_manager=config_mock
     )
     return dec, cmd_cb, char_cb, str_cb
 

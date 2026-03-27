@@ -30,7 +30,12 @@ These fire instantly — no START/END framing required. Dispatched via `xdotool 
 | **KBD_WIN** | Super/Win Key | `super` | (19875, 20062) |
 
 ## Dictionary Macros (STR Sequence)
-These are 2-character sequences that the receiver automatically expands into full commands or URLs upon receiving an `END` tone.
+These are character sequences that the receiver automatically expands upon receiving an `END` tone.
+
+> **Note:** Macros are now dynamically managed via the receiver's **Macros** tab in the GUI.
+> They are stored in `receiver/config.json` and can be added, edited, or deleted at runtime.
+
+### Default Macros
 
 | Code | Expansion | Use Case |
 | :--- | :--- | :--- |
@@ -48,6 +53,14 @@ Used for protocol overhead and state management.
 | **SHIFT** | (19125, 19687) | Modifies the *next* character to the shifted set |
 | **BACKSPACE** | (19125, 19875) | Deletes the last character from the current buffer |
 
+## Reed-Solomon FEC
+When **FEC** is enabled on the transmitter (🛡️ toggle):
+- Each message is RS-encoded with **4 parity symbols**
+- Parity is transmitted as **8 extra hex characters** (2 per parity byte)
+- The receiver can automatically **correct up to 2 corrupted characters**
+- If corruption exceeds 2 characters, the raw (uncorrected) data is used
+- FEC status is logged in the receiver UI (green = corrected, red = uncorrectable)
+
 ---
 ## 🚀 Expansion Space (Available Slots)
 
@@ -58,8 +71,8 @@ We have 6 ROW frequencies, giving us **15** unique dual-tone combinations.
 
 ### 2. Dictionary Macros (STR Sequences)
 Because macros are simply regular character strings (like "00" or "XY"), the space is virtually **unlimited**.
-- **Used**: 3 (00, 01, 02)
-- **Available**: **1,000+ combinations**
+- **Default**: 3 (00, 01, 02)
+- **Available**: **1,000+ combinations** (managed via GUI)
 
 ### 3. System Commands (COL + COL)
 - **Used**: 6 / 6 — **FULL**

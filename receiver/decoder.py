@@ -12,10 +12,12 @@ import time
 from typing import Callable, Optional
 
 from frequencies import (
-    DEBOUNCE_MS, MACRO_DICT,
+    DEBOUNCE_MS,
     classify_freq, match_control, match_cmd, match_keystroke,
     match_row, match_col, lookup_symbol,
 )
+from config_manager import ConfigManager
+from fec import FECCodec
 
 
 class Decoder:
@@ -26,7 +28,9 @@ class Decoder:
         cmd_callback: Callable[[str], None],
         char_callback: Callable[[str], None],
         string_callback: Callable[[str], None],
+        config_manager: ConfigManager,
         keystroke_callback: Callable[[str], None] = lambda k: None,
+        fec_callback: Callable[[int], None] = lambda n: None,
     ) -> None:
         """
         Args:
@@ -39,6 +43,9 @@ class Decoder:
         self._char_callback = char_callback
         self._string_callback = string_callback
         self._keystroke_callback = keystroke_callback
+        self._fec_callback = fec_callback
+        self._config_manager = config_manager
+        self._fec_codec = FECCodec()
 
         # State
         self.shift_active: bool = False
@@ -128,13 +135,26 @@ class Decoder:
 
         elif name == "END":
             if self.in_string_frame:
+                raw_chars = list(self.string_buffer)  # save before clear
                 text = "".join(self.string_buffer)
                 self.in_string_frame = False
                 self.string_buffer.clear()
                 self.shift_active = False
                 if text:
-                    # Phase 1: Macro Dictionary Compression
-                    text = MACRO_DICT.get(text, text)
+                    # Phase 4.3: Reed-Solomon FEC — attempt error correction
+                    if self._fec_codec.is_fec_message(raw_chars):
+                        text, errors = self._fec_codec.decode(raw_chars)
+                        if errors > 0:
+                            self._fec_callback(errors)
+                        elif errors == -1:
+                            self._fec_callback(-1)  # uncorrectable
+                        # else errors == 0, no correction needed
+                    else:
+                        # No FEC parity — use raw text as-is
+                        text = self._fec_codec._chars_to_text(raw_chars)
+
+                    # Phase 3: Dynamic Macro Expansion
+                    text = self._config_manager.get_macro(text)
                     self._string_callback(text)
 
         elif name == "SHIFT":
@@ -169,14 +189,15 @@ class Decoder:
         # SHIFT resets AFTER the character is fully decoded and appended
         used_shift = self.shift_active
 
+        # Store the RAW symbol in the buffer for FEC math
+        self.string_buffer.append(char)
+
+        # But send the friendly version to the UI callback
         if char == "SPACE":
-            self.string_buffer.append(" ")
             self._char_callback(" ")
         elif char == "ENTER":
-            self.string_buffer.append("\n")
             self._char_callback("\\n")
         else:
-            self.string_buffer.append(char)
             self._char_callback(char)
 
         # Reset shift only after character is resolved and appended

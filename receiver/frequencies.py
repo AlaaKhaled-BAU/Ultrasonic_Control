@@ -253,9 +253,5 @@ def lookup_symbol(row_freq: int, col_freq: int, shifted: bool) -> Optional[str]:
     return SYMBOL_TABLE.get((row_freq, col_freq, shifted))
 
 # ──────────────────────────── Macros (Phase 1) ──────────────────────────
-
-MACRO_DICT: dict[str, str] = {
-    "00": "https://www.youtube.com\n",
-    "01": "sudo apt update\n",
-    "02": "clear\n",
-}
+# MACRO_DICT removed in Phase 3. Macros are now loaded dynamically from config.json
+# via config_manager.py.

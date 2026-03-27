@@ -10,3 +10,4 @@ PyQt6>=6.5.0
 pyautogui>=0.9.54
 python3-xlib>=0.33       # required by pyautogui on Linux (Xlib backend)
 pytest>=7.0.0
+reedsolo>=1.7.0

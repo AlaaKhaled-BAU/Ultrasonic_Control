@@ -263,6 +263,7 @@
     <button class="tab-btn active" onclick="switchTab('cmd')" id="tab-cmd">⚡ CMD</button>
     <button class="tab-btn" onclick="switchTab('str')" id="tab-str">📝 STR</button>
     <button class="tab-btn" onclick="switchTab('kbd')" id="tab-kbd">⌨️ KBD</button>
+    <button id="fec-toggle" style="padding:8px 12px; background:transparent; border:none; color:#555; font-size:12px; font-weight:600; cursor:pointer; margin-left:auto;" onclick="toggleFEC()">🛡️ FEC: OFF</button>
 </div>
 
 <!-- CMD Tab -->
@@ -401,8 +402,10 @@
 <!-- Status bar -->
 <div class="status-bar">
     <span id="status-text">Ready</span>
+    <span id="fec-badge" style="margin-left:8px; font-size:10px; padding:2px 6px; border-radius:4px; background:#2d6a2e; color:#a0ffa0; display:none;">FEC ON</span>
 </div>
 
+<script src="reed_solomon.js"></script>
 <script>
     // ════════════════════════════════════════════════════════════════
     // FREQUENCY CONSTANTS — inlined, no ES module imports
@@ -542,13 +545,26 @@
             osc2.connect(gain2);
             gain2.connect(masterGain);
             
-            masterGain.gain.setValueAtTime(0.35, ac.currentTime); // Prevent clipping and sum safely
+            // Apply 20ms ADSR-style envelope to prevent audible clicks/pops
+            // and lower the peak volume to prevent cheap phone speaker clipping
+            const T = ac.currentTime;
+            const RAMP_S = 0.020; // 20ms
+            const SUSTAIN_S = durationMs / 1000 - RAMP_S * 2;
+            const STOP_T = T + durationMs / 1000;
+            const PEAK_GAIN = 0.15; // Much quieter than 0.35 to avoid IMD/aliasing
+
+            masterGain.gain.setValueAtTime(0.0001, T);
+            masterGain.gain.exponentialRampToValueAtTime(PEAK_GAIN, T + RAMP_S);
+            masterGain.gain.setValueAtTime(PEAK_GAIN, T + RAMP_S + SUSTAIN_S);
+            masterGain.gain.exponentialRampToValueAtTime(0.0001, STOP_T);
+
             masterGain.connect(ac.destination);
 
-            osc1.start(ac.currentTime);
-            osc2.start(ac.currentTime);
-            osc1.stop(ac.currentTime + durationMs / 1000);
-            osc2.stop(ac.currentTime + durationMs / 1000);
+            osc1.start(T);
+            osc2.start(T);
+            // Stop oscillators slightly after gain reaches zero
+            osc1.stop(STOP_T + 0.05);
+            osc2.stop(STOP_T + 0.05);
 
             let ended = 0;
             const onEnd = () => {
@@ -579,8 +595,37 @@
     // ════════════════════════════════════════════════════════════════
 
     let isSending = false;
+    let fecEnabled = localStorage.getItem('ultrasonicFEC') === 'true';
+
+    function updateFecUI() {
+        const btn = document.getElementById('fec-toggle');
+        const badge = document.getElementById('fec-badge');
+        if (fecEnabled) {
+            btn.textContent = '🛡️ FEC: ON';
+            btn.style.color = '#a0ffa0';
+            badge.style.display = 'inline';
+        } else {
+            btn.textContent = '🛡️ FEC: OFF';
+            btn.style.color = '#555';
+            badge.style.display = 'none';
+        }
+    }
+
+    function toggleFEC() {
+        vibrate(10);
+        fecEnabled = !fecEnabled;
+        localStorage.setItem('ultrasonicFEC', fecEnabled);
+        updateFecUI();
+    }
+
+    function vibrate(ms) {
+        if (navigator.vibrate) {
+            try { navigator.vibrate(ms); } catch (e) {}
+        }
+    }
 
     function playCmd(cmdName) {
+        vibrate(15);
         if (isSending) return;
         const pair = CMD_PAIRS[cmdName];
         if (!pair) return;
@@ -593,6 +638,7 @@
     }
 
     function playKeystroke(kbdName) {
+        vibrate(15);
         if (isSending) return;
         const pair = KEYSTROKE_PAIRS[kbdName];
         if (!pair) return;
@@ -606,6 +652,7 @@
 
     // Phase 1: Macro execution
     async function playMacro(code) {
+        vibrate(15);
         if (isSending) return;
         stringBuffer = code.split('').map(c => {
             if (c === ' ') return 'SPACE';
@@ -665,11 +712,13 @@
     }
 
     function addChar(char) {
+        vibrate(10);
         stringBuffer.push(char);
         updatePreview();
     }
 
     function backspace() {
+        vibrate(10);
         if (stringBuffer.length > 0) {
             stringBuffer.pop();
             updatePreview();
@@ -677,6 +726,7 @@
     }
 
     function clearBuffer() {
+        vibrate(10);
         stringBuffer = [];
         shiftActive = false;
         updateShiftUI();
@@ -684,6 +734,7 @@
     }
 
     function toggleShift() {
+        vibrate(10);
         shiftActive = !shiftActive;
         updateShiftUI();
     }
@@ -742,16 +793,24 @@
         sendingText.textContent = 'Sending...';
 
         try {
+            // FEC: RS-encode the buffer if enabled
+            let txBuffer = stringBuffer.slice();
+            if (fecEnabled && typeof rsEncodeChars === 'function') {
+                txBuffer = rsEncodeChars(txBuffer);
+                setStatus(`FEC: ${stringBuffer.length} data + ${txBuffer.length - stringBuffer.length} parity chars`, true);
+                await sleep(200);
+            }
+
             // START frame
             setStatus('Sending START...', true);
             await playDualTone(CONTROL.START[0], CONTROL.START[1], TONE_DURATION_MS);
             await sleep(DEAD_TIME_MS);
 
             // Characters
-            for (let i = 0; i < stringBuffer.length; i++) {
-                const char = stringBuffer[i];
-                sendingText.textContent = `Sending ${i + 1}/${stringBuffer.length}: ${char}`;
-                setStatus(`Char ${i + 1}/${stringBuffer.length}: ${char}`, true);
+            for (let i = 0; i < txBuffer.length; i++) {
+                const char = txBuffer[i];
+                sendingText.textContent = `Sending ${i + 1}/${txBuffer.length}: ${char}`;
+                setStatus(`Char ${i + 1}/${txBuffer.length}: ${char}`, true);
 
                 const toneInfo = CHAR_TO_TONES[char];
                 if (!toneInfo) {
@@ -796,6 +855,8 @@
     // ════════════════════════════════════════════════════════════════
 
     function switchTab(tab) {
+        vibrate(5);
+        localStorage.setItem('ultrasonicActiveTab', tab);
         document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
         document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
 
@@ -840,6 +901,9 @@
     document.addEventListener('touchstart', requestWakeLock, { once: true, passive: true });
 
     // ── Init ──
+    const savedTab = localStorage.getItem('ultrasonicActiveTab') || 'cmd';
+    switchTab(savedTab);
+    updateFecUI();
     buildKeyboard();
     updatePreview();
 </script>

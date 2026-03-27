@@ -13,15 +13,17 @@ from typing import Optional
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QTextEdit, QLabel, QFrame, QSplitter, QPushButton,
-    QDoubleSpinBox,
+    QDoubleSpinBox, QTabWidget, QTableWidget, QTableWidgetItem,
+    QHeaderView, QMessageBox, QSystemTrayIcon, QMenu, QStyle, QApplication
 )
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QPainter, QColor, QFont, QPen
+from PyQt6.QtGui import QPainter, QColor, QFont, QPen, QIcon, QAction
 
 from frequencies import (
     CONTROL_PAIRS, CMD_PAIRS, ROW_FREQS, COL_FREQS,
     ALL_TONE_FREQS, THRESHOLD_DB, ADAPTIVE_THRESHOLD_DB, freq_match,
 )
+from config_manager import ConfigManager
 
 
 # ── Tone type classification ──
@@ -226,8 +228,9 @@ class MainWindow(QMainWindow):
     listen_toggled = pyqtSignal(bool)    # True = start listening, False = stop
     adaptive_threshold_changed = pyqtSignal(float)  # emitted when spinbox value changes
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, parent: Optional[QWidget] = None, config_manager: Optional[ConfigManager] = None) -> None:
         super().__init__(parent)
+        self._config_manager = config_manager or ConfigManager()
         self.setWindowTitle("Ultrasonic Receiver")
         self.setMinimumSize(700, 520)
         self.resize(900, 620)
@@ -240,6 +243,7 @@ class MainWindow(QMainWindow):
 
         self._setup_theme()
         self._setup_ui()
+        self._setup_tray_icon()
         self._setup_timer()
 
     def _setup_theme(self) -> None:
@@ -340,10 +344,24 @@ class MainWindow(QMainWindow):
         self._spectrum = SpectrumWidget()
         splitter.addWidget(self._spectrum)
 
+        self._tabs = QTabWidget()
+        self._tabs.setStyleSheet("""
+            QTabWidget::pane { border: 1px solid #2a2a40; border-radius: 6px; }
+            QTabBar::tab { background: #1c1c2e; color: #888; padding: 6px 12px; border: 1px solid #2a2a40; border-bottom: none; border-top-left-radius: 4px; border-top-right-radius: 4px; }
+            QTabBar::tab:selected { background: #2a2a50; color: #fff; border-color: #4682ff; }
+        """)
+
+        # Tab 1: Log
         self._log = QTextEdit()
         self._log.setReadOnly(True)
         self._log.setPlaceholderText("Decoded output will appear here...")
-        splitter.addWidget(self._log)
+        self._tabs.addTab(self._log, "Log")
+
+        # Tab 2: Macros
+        self._macros_widget = self._setup_macros_tab()
+        self._tabs.addTab(self._macros_widget, "Macros")
+
+        splitter.addWidget(self._tabs)
 
         splitter.setSizes([250, 250])
         layout.addWidget(splitter, stretch=1)
@@ -412,6 +430,8 @@ class MainWindow(QMainWindow):
             self._spectrum.update_levels([])
             self.set_mic_level(-100.0)
         self.listen_toggled.emit(self._listening)
+        if hasattr(self, 'listen_action'):
+            self.listen_action.setText("Stop Listening" if self._listening else "Start Listening")
 
     def _on_cmd_toggled(self) -> None:
         """Toggle CMD mode on/off."""
@@ -476,6 +496,18 @@ class MainWindow(QMainWindow):
         self._log.append(f'[{ts}] STRING: "{text}"')
         self._scroll_to_bottom()
 
+    def log_fec(self, errors: int) -> None:
+        """Log FEC correction event."""
+        ts = time.strftime("%H:%M:%S")
+        self._log.append(f'[{ts}] <span style="color:#32dc64;">🛡️ FEC: Corrected {errors} error(s)</span>')
+        self._scroll_to_bottom()
+
+    def log_fec_fail(self) -> None:
+        """Log FEC failure event."""
+        ts = time.strftime("%H:%M:%S")
+        self._log.append(f'[{ts}] <span style="color:#ff4646;">🛡️ FEC: Uncorrectable errors — raw data used</span>')
+        self._scroll_to_bottom()
+
     def set_mode(self, mode: str) -> None:
         """Update the mode indicator in the status bar."""
         color = {
@@ -509,3 +541,133 @@ class MainWindow(QMainWindow):
         """Auto-scroll the log to the bottom."""
         scrollbar = self._log.verticalScrollBar()
         scrollbar.setValue(scrollbar.maximum())
+
+    # ── Macros UI ──
+
+    def _setup_macros_tab(self) -> QWidget:
+        """Build the dynamic Macros management UI."""
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
+        
+        # Action bar
+        actions_lay = QHBoxLayout()
+        add_btn = QPushButton("Add Macro")
+        add_btn.setStyleSheet(_BTN_BASE + "background: #2a2a50; color: #a0c0ff;")
+        del_btn = QPushButton("Delete Selected")
+        del_btn.setStyleSheet(_BTN_BASE + "background: #402020; color: #ff8888;")
+        save_btn = QPushButton("Save Changes")
+        save_btn.setStyleSheet(_BTN_BASE + "background: #2d6a2e; color: #a0ffa0;")
+        
+        actions_lay.addWidget(add_btn)
+        actions_lay.addWidget(del_btn)
+        actions_lay.addStretch()
+        actions_lay.addWidget(save_btn)
+        
+        layout.addLayout(actions_lay)
+        
+        # Table
+        self._macro_table = QTableWidget()
+        self._macro_table.setColumnCount(2)
+        self._macro_table.setHorizontalHeaderLabels(["Code (Trigger)", "Expansion (Action)"])
+        self._macro_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self._macro_table.setStyleSheet("""
+            QTableWidget { background: #1c1c2e; color: #e0e0e0; gridline-color: #2a2a40; border: none; }
+            QHeaderView::section { background: #14141e; color: #888; padding: 4px; border: 1px solid #2a2a40; }
+        """)
+        
+        self._load_macro_table()
+        layout.addWidget(self._macro_table)
+        
+        # Connect buttons
+        add_btn.clicked.connect(self._on_add_macro)
+        del_btn.clicked.connect(self._on_del_macro)
+        save_btn.clicked.connect(self._on_save_macros)
+        
+        return widget
+
+    def _load_macro_table(self) -> None:
+        self._macro_table.setRowCount(0)
+        for code, expansion in self._config_manager.macros.items():
+            row = self._macro_table.rowCount()
+            self._macro_table.insertRow(row)
+            self._macro_table.setItem(row, 0, QTableWidgetItem(code))
+            self._macro_table.setItem(row, 1, QTableWidgetItem(expansion.replace("\n", "\\n")))
+
+    def _on_add_macro(self) -> None:
+        row = self._macro_table.rowCount()
+        self._macro_table.insertRow(row)
+        self._macro_table.setItem(row, 0, QTableWidgetItem("XX"))
+        self._macro_table.setItem(row, 1, QTableWidgetItem("New Action"))
+
+    def _on_del_macro(self) -> None:
+        selected = self._macro_table.selectedItems()
+        if not selected:
+            return
+        row = selected[0].row()
+        self._macro_table.removeRow(row)
+
+    def _on_save_macros(self) -> None:
+        new_macros = {}
+        for r in range(self._macro_table.rowCount()):
+            code_item = self._macro_table.item(r, 0)
+            exp_item = self._macro_table.item(r, 1)
+            if code_item and exp_item:
+                code = code_item.text().strip()
+                exp = exp_item.text().replace("\\n", "\n")
+                if code:
+                    new_macros[code] = exp
+        
+        self._config_manager.macros = new_macros
+        self._config_manager.save()
+        QMessageBox.information(self, "Success", "Macros saved successfully.")
+
+    # ── System Tray ──
+
+    def _setup_tray_icon(self) -> None:
+        """Create and configure the system tray icon."""
+        self.tray_icon = QSystemTrayIcon(self)
+        
+        # Use a standard fallback icon safely
+        icon = self.style().standardIcon(QStyle.StandardPixmap.SP_DriveNetIcon)
+        self.tray_icon.setIcon(icon)
+        
+        tray_menu = QMenu()
+        
+        show_action = QAction("Show UI", self)
+        show_action.triggered.connect(self.showNormal)
+        tray_menu.addAction(show_action)
+        
+        self.listen_action = QAction("Start Listening", self)
+        self.listen_action.triggered.connect(self._on_listen_clicked)
+        tray_menu.addAction(self.listen_action)
+        
+        tray_menu.addSeparator()
+        
+        quit_action = QAction("Quit", self)
+        quit_action.triggered.connect(QApplication.instance().quit)
+        tray_menu.addAction(quit_action)
+        
+        self.tray_icon.setContextMenu(tray_menu)
+        self.tray_icon.show()
+        
+        self.tray_icon.activated.connect(self._on_tray_activated)
+
+    def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        """Handle clicks on the tray icon."""
+        if reason == QSystemTrayIcon.ActivationReason.DoubleClick:
+            self.showNormal()
+            self.activateWindow()
+
+    def closeEvent(self, event) -> None:
+        """Override close event to minimize to tray."""
+        if self.tray_icon.isVisible():
+            self.hide()
+            self.tray_icon.showMessage(
+                "Ultrasonic Receiver",
+                "App is listening in the background.",
+                QSystemTrayIcon.MessageIcon.Information,
+                2000
+            )
+            event.ignore()
+        else:
+            event.accept()

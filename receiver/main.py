@@ -24,6 +24,7 @@ from audio import AudioCapture
 from decoder import Decoder
 from dispatcher import Dispatcher
 from ui import MainWindow
+from config_manager import ConfigManager
 
 # ── Logging ──
 logging.basicConfig(
@@ -74,7 +75,8 @@ def main() -> None:
     app.setApplicationName("Ultrasonic Receiver")
 
     # ── Instantiate components ──
-    window = MainWindow()
+    config_manager = ConfigManager()
+    window = MainWindow(config_manager=config_manager)
     dispatcher = Dispatcher()
     bridge = AudioBridge()
     audio = AudioCapture(callback=lambda peaks: None)  # placeholder, rewired below
@@ -133,6 +135,13 @@ def main() -> None:
             window.set_mode("CMD")
             dispatcher.handle_keystroke(kbd_name)
 
+        elif event_type == "fec":
+            errors = data
+            if errors > 0:
+                window.log_fec(errors)
+            elif errors == -1:
+                window.log_fec_fail()
+
     # ── Decoder callbacks (called from audio thread → enqueue) ──
     def on_cmd(cmd_name: str) -> None:
         bridge.enqueue("cmd", cmd_name)
@@ -146,11 +155,16 @@ def main() -> None:
     def on_keystroke(kbd_name: str) -> None:
         bridge.enqueue("keystroke", kbd_name)
 
+    def on_fec(errors: int) -> None:
+        bridge.enqueue("fec", errors)
+
     decoder = Decoder(
         cmd_callback=on_cmd,
         char_callback=on_char,
         string_callback=on_string,
+        config_manager=config_manager,
         keystroke_callback=on_keystroke,
+        fec_callback=on_fec,
     )
 
     # ── Audio capture callback (runs on audio thread) ──

@@ -9,8 +9,8 @@ a laptop without any network connection.
 - **Receiver**: Python desktop app running on laptop (PyQt6 + sounddevice)
 
 ## Hardware
-- Phone: Infinix Hot 50 Pro+
-- Laptop: Dell Vostro 3500 (Realtek mic)
+- Transmitter: Modern smartphone or web-capable device speaker
+- Receiver: Standard laptop or PC microphone
 - Confirmed usable range: 18,750 Hz – 20,812 Hz
 
 ## Frequency Map
@@ -75,9 +75,9 @@ Never hardcode frequencies anywhere else.
 - navigator.vibrate — haptic feedback
 
 ## Timing Constants
-- Tone duration:  250ms
-- Dead time:      150ms
-- One character:  400ms (unshifted), 800ms (shifted)
+- Tone duration:  120ms
+- Dead time:      60ms (applied only between identical sequential tones)
+- Transmission speed: Continuous phase-shift allows ~8.3 characters / sec
 
 ## FFT Parameters
 - Sample rate:    44100 Hz

@@ -43,6 +43,13 @@ These are character sequences that the receiver automatically expands upon recei
 | **01** | `sudo apt update\n` | System Update |
 | **02** | `clear\n` | Clear Terminal |
 
+### Hardware Dictionary Compression (Invisible)
+The transmitter automatically compresses the 4 most common English words into 2-character escape codes to save ultrasonic bandwidth over the air.
+- `/1` → ` THE `
+- `/2` → ` AND `
+- `/3` → ` TO `
+- `/4` → ` OF `
+
 ## Control Tones (ROW + ROW)
 Used for protocol overhead and state management.
 
